@@ -35,6 +35,48 @@ def bm25(index, query_terms, k1=1.2, b=0.75, idf_mode="plus1"):
             scores[doc_index] = scores.get(doc_index, 0) + contribution
     return scores
 
+def compute_doc_norms(index):
+    postings = index["postings"]
+    n_docs = len(index["docs"])
+    sums = [0.0] * n_docs
+    # for each term's posting list:
+    for term in postings:
+        #for each (doc_index, pos_list) in it:
+        for doc_index, pos_list in postings[term]:
+            tf = len(pos_list)
+            weight = 1 + math.log(tf)
+        # add weight squared to sums[doc_index]
+            sums[doc_index] += weight ** 2
+    doc_norms = []
+    for num in sums:
+        doc_norms.append(math.sqrt(num))
+    return doc_norms
+
+def tfidf(index, query_terms, doc_norms):
+    postings = index["postings"]
+    stats = index["stats"]
+    N = stats["N"]
+    queryTerms = collections.Counter(query_terms)
+    query_weights = {}
+
+    for term, q_count in queryTerms.items():
+        if term not in postings:
+            continue
+        df = stats["df"][term]
+        query_weights[term] = (1 + math.log(q_count)) * math.log(N / df)
+
+    query_norm = math.sqrt(sum(w * w for w in query_weights.values()))
+
+    if query_norm == 0:
+        return{}
+    scores = {}
+    for term, weight in query_weights.items():
+        w_q = weight/query_norm
+        for (doc_index, pos_list) in postings[term]:
+                w_d = (1 + math.log(len(pos_list))) / doc_norms[doc_index]
+                scores[doc_index] = scores.get(doc_index, 0) + w_q * w_d
+    return scores
+
 def idf(N,df,mode):
     if mode == "raw":
         return math.log((N - df + 0.5) / (df + 0.5))
@@ -54,16 +96,16 @@ def sort_key(kv):
 def rank (scores, k=100):
     return heapq.nlargest(k, scores.items(), key=sort_key)
 
-def search(index, query_text, k1=1.2, b = 0.75, idf_mode = "plus1", k =100):
+def search(index, query_text, scorer, k=100):
     terms = tokenize(query_text)
-    scores = bm25(index, terms, k1, b, idf_mode)
-    return rank(scores,k)
+    scores = scorer(terms)
+    return rank(scores, k)
 
-def run_batch(index, topics, tag, out_path, k1=1.2, b=0.75, idf_mode="plus1", k=100):
+def run_batch(index, topics, tag, out_path, scorer, k=100):
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as file:
         for item in topics:
-            results = search(index, item["query"], k1, b, idf_mode, k)
+            results = search(index, item["query"], scorer, k)
             for rank_no, (doc_index, score) in enumerate(results,start=1):
                 doc_id = index["docs"][doc_index]["doc_id"]
                 file.write(f"{item['qid']} Q0 {doc_id} {rank_no} {score:.8f} {tag}\n")
@@ -78,13 +120,21 @@ def main():
     parser.add_argument("--idf-mode", default="plus1", choices=["plus1", "floor", "raw"], help="IDF handling")
     parser.add_argument("--tag", default=None, help="run name (built from the settings if omitted)")
     parser.add_argument("--k", type=int, default=100, help="results per topic")
-    args = parser.parse_args()
+    parser.add_argument("--model", choices=["bm25", "tfidf"], default="bm25", help="ranking model")
 
-    tag = args.tag or f"bm25_k{args.k1}_b{args.b}_{args.idf_mode}"
-    out_path = os.path.join(args.out_dir, tag + ".run")
+    args = parser.parse_args()
     index = load_index(args.index_dir)
     topics = load_corpus(args.topics)
-    run_batch(index = index, topics = topics, tag = tag, out_path= out_path,  k1 = args.k1, b = args.b, idf_mode=args.idf_mode, k = args.k)
+    if args.model == "bm25":
+        scorer = lambda terms: bm25(index, terms, args.k1, args.b, args.idf_mode)
+        default_tag = f"bm25_k{args.k1}_b{args.b}_{args.idf_mode}"
+    elif args.model == "tfidf":
+        norms = compute_doc_norms(index)
+        scorer = lambda terms: tfidf(index, terms, norms)
+        default_tag = "tfidf_lnc.ltc"
+    tag = args.tag or default_tag
+    out_path = os.path.join(args.out_dir, tag + ".run")
+    run_batch(index=index, topics=topics, tag=tag, out_path=out_path, scorer=scorer, k=args.k)
 
     print(f"wrote {out_path} ({len(topics)} topics)")
 

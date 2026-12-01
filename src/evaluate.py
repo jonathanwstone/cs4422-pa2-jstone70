@@ -26,7 +26,7 @@ def load_run(path):
             parts = line.split()
             qid = parts[0]
             doc_id = parts[2]
-            rank_no = parts[3]
+            rank_no = int(parts[3])
             pairs.setdefault(qid, []).append((rank_no, doc_id))
 
     run = {}
@@ -135,9 +135,6 @@ def main():
 
     print(tag, means)
 
-
-if __name__ == "__main__":
-    main()
 
 if __name__ == "__main__":
     main()
