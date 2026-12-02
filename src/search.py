@@ -147,20 +147,27 @@ def is_hit(word, query_set):
 def make_snippet(text, query_terms, width=30):
     words = text.split()
     query_set = set(query_terms)
-    hit_index = None
 
-    for i, word in enumerate(words):
-        if is_hit(word, query_set):
-            hit_index = i
-            break
+    matches = []
 
-    start = max(0, hit_index - 10) if hit_index is not None else 0
+    for word in words:
+        matches.append({t for t in tokenize(word) if t in query_set})
+
+    best_start = 0
+    best_count = 0
+    for s in range(max(1, len(words) - width + 1)):
+        distinct = set().union(*matches[s:s + width])
+        if len(distinct) > best_count:
+            best_start = s
+            best_count = len(distinct)
+
+    start = best_start
     window = words[start : start + width]
 
     pieces = []
     for word in window:
-        if is_hit(word,query_set):
-            pieces.append( "**" + word + "**" )
+        if is_hit(word, query_set):
+            pieces.append("**" + word + "**")
         else:
             pieces.append(word)
     snippet = " ".join(pieces)
