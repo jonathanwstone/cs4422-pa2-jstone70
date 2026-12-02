@@ -77,6 +77,37 @@ def tfidf(index, query_terms, doc_norms):
                 scores[doc_index] = scores.get(doc_index, 0) + w_q * w_d
     return scores
 
+def query_likelihood(index, query_terms, mu=2000):
+    postings = index["postings"]
+    docs = index["docs"]
+    stats = index["stats"]
+    total_tokens = stats["total_tokens"]
+    term_info = {}
+    scores = {}
+
+    queryTerms = collections.Counter(query_terms)
+    for term, q_count in queryTerms.items():
+        if term not in postings:
+            continue
+        tf_by_doc = {doc_index: len(pos_list) for doc_index, pos_list in postings[term]}
+        p_c = stats["cf"][term] / total_tokens
+
+        term_info[term] = (q_count,p_c,tf_by_doc)
+    candidates = set()
+    if not term_info:
+        return {}
+    for q_count,p_c, tf_by_doc in term_info.values():
+        candidates.update(tf_by_doc)
+
+    for doc_index in candidates:
+        dl = docs[doc_index]["length"]
+        total = 0.0
+        for q_count,p_c, tf_by_doc in term_info.values():
+            tf = tf_by_doc.get(doc_index, 0)
+            total += q_count * math.log((tf + mu * p_c) / (dl + mu))
+        scores[doc_index] = total
+    return scores
+
 def idf(N,df,mode):
     if mode == "raw":
         return math.log((N - df + 0.5) / (df + 0.5))
@@ -120,7 +151,8 @@ def main():
     parser.add_argument("--idf-mode", default="plus1", choices=["plus1", "floor", "raw"], help="IDF handling")
     parser.add_argument("--tag", default=None, help="run name (built from the settings if omitted)")
     parser.add_argument("--k", type=int, default=100, help="results per topic")
-    parser.add_argument("--model", choices=["bm25", "tfidf"], default="bm25", help="ranking model")
+    parser.add_argument("--model", choices=["bm25", "tfidf", "ql"], default="bm25", help="ranking model")
+    parser.add_argument("--mu", type=float, default=2000, help="Dirichlet mu")
 
     args = parser.parse_args()
     index = load_index(args.index_dir)
@@ -132,6 +164,9 @@ def main():
         norms = compute_doc_norms(index)
         scorer = lambda terms: tfidf(index, terms, norms)
         default_tag = "tfidf_lnc.ltc"
+    elif args.model == "ql":
+        scorer = lambda terms: query_likelihood(index, terms, args.mu)
+        default_tag = f"ql_dir_mu{args.mu:g}"
     tag = args.tag or default_tag
     out_path = os.path.join(args.out_dir, tag + ".run")
     run_batch(index=index, topics=topics, tag=tag, out_path=out_path, scorer=scorer, k=args.k)

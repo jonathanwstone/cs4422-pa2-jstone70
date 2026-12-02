@@ -130,16 +130,26 @@ As before: I wrote each piece, pasted it, the assistant pointed out bugs without
 - Saved config in the index: gap 100, NLTK English stopwords, boilerplate threshold `None` (baseline is unstripped), and a tokenizer description. `index_stats.json` includes the config as `preprocessing`, plus mean/median/min/max document length and zero-length count for Q2.
 - `growth` (tokens seen, vocabulary size) stays inside the index and will be used for the Heaps' law fit; it is not written to `index_stats.json`.
 
-**Snippets supplied by the assistant (not written by me)**
-- The argparse argument list and the general order of steps in `main()`.
-- The keys for `config` and the mapping from `idx["stats"]` to the report fields.
-- The verification script (`sum(lengths) == total_tokens`, `sum(cf) == total_tokens`, longest page lookup).
-- PowerShell commands for locating and moving files.
-
 **How I verified**
 - Compared the 20-page output to my earlier hand checks and the `enroll` df/cf to the printed postings.
 - Ran the three consistency checks on the full index after loading it from disk.
 - Checked `git status` that `data/` and `index/` are not committed.
 
-**Next**
-- BM25 in `src/search.py`. Open decision: how to handle the IDF going negative for terms in more than half the documents (floor at zero vs. adding 1 inside the log). Plan is to check the highest-df terms in the corpus first and justify the choice on train topics.
+Session 4: Wed Nov 18 (BM25, ranking, batch run files)
+Wrote idf, term_score, bm25 (term-at-a-time over postings), rank (heapq.nlargest), search, run_batch and main() in src/search.py. I wrote each function and pasted it; the assistant pointed out bugs without rewriting.
+Bugs I had: is instead of == for the IDF mode; floor mode returned df; int() truncation; no ValueError for an unknown mode; term_score was missing the tf + k1 * length_factor denominator; tuple unpacking and the wrong container in the posting loop; a placeholder key=... in rank; run_batch called without the index, wrote the doc dict instead of doc_id, did not pass idf_mode/k, and used a tuple in the write; topics["qid"] instead of the record's field; a None tag concatenated with a string; passing a directory where a file path was expected.
+Tie-breaking decision: sort key is (score, -doc_index) so equal scores go to the smaller doc index. I asked how to decide the key and understood it has to produce a total order for reproducible run files.
+IDF decision (evidence, not a guess): I ran a script over the vocabulary and found 131 terms with df > N/2 (footer/navigation words such as information 87.5%, contact 81.2%, campus 78.7%, financial 78.3%, aid 76.0%, parking 71.6%). Raw BM25 IDF goes negative for these, so I chose plus1 (log(1 + (N - df + 0.5)/(df + 0.5))) as the default and kept raw and floor as options to compare on train.
+Query campus tours vs campus tour: ksu-1957 (12,844 tokens, tour 616 times, tours 12) ranks 42 for tours and 2 for tour. The cause is no stemming plus a length factor of about 14.4 vs about 1.17 for ksu-1959 (835 tokens). This is evidence for Q5.
+Several top-20 pages share a template (the word enroll at positions 118, 131, 139, 140 on different pages) which supports the boilerplate-failure story.
+Acronym topics return few results (t07 CCSE 39, t27 UITS 70, t36 ESOL endorsement 86; test topics t04 44, t24 45, t34 64, t53 99).
+Ran the batch: runs/bm25_k1.2_b0.75_plus1.run, 5,247 lines for 55 topics, checked format (6 columns, rank order, score descending).
+The assistant shared scratch scripts for each check; I added scratch_*.py to .gitignore so they stay local.
+The due date moved to Dec 6 (D2L screenshot).
+Session 5: Tue Dec 1 (evaluation metrics and validation)
+I got behind (other projects and a paper), so I re-planned the remaining time with the assistant: about five working days, Saturday Dec 5 as the target submit day, a checkpoint Thursday night (if evaluate.py, all three models and tuning are not finished, cut scope together).
+Wrote src/evaluate.py myself: precision_at_10, judged_at_10, reciprocal_rank, average_precision (depth 100), dcg, ndcg_at_10, load_qrels, load_run, evaluate_run, and main() writing artifacts/eval.json.
+Metric definitions I chose: relevant means rel >= 1; unjudged counts as 0; P@10 and judged@10 divide by a fixed 10; AP@100 divides by R, the number of relevant docs in the qrels (not hits found); nDCG gain is 2^rel - 1 with an ideal ranking from all judged docs; means are over every topic in the qrels file, so a topic missing from the run scores 0.
+Bugs I had: judged_at_10 loop and >= 0 check; average_precision used the whole dict as R and added 1 per hit instead of precision at that rank; dcg operator precedence on 2 ** rel - 1; load_qrels read the wrong columns (off by one: qid=0, doc_id=2, rel=3); argparse error from running without the required --run and --qrels; the results line printed twice [Edit: say what the duplicate was and that you removed it].
+Validation: I checked all five metrics per query on the 34 train topics against ir_measures 0.4.3 (the checker used only in scratch_irm.py, never imported in src/). All five matched within 1e-6, 0 mismatches. nDCG@10 used the ranx backend (nDCG(dcg='exp-log2')@10) because the default backend needs Perl. Problems I hit while checking: the gdeval backend rejects non-numeric query IDs (mapped t07-style IDs to numbers inside the checker only), ranx rejected pandas 3's string dtype (pinned pandas<3), and ranx needed float scores (the assistant's script used ints). The assistant's first script also guessed the shape of evaluate_run's return wrongly (it returns a tuple).
+First BM25 result on train (k1 1.2, b 0.75, plus1): P@10 0.241, AP@100 0.412, nDCG@10 0.494, RR 0.852, judged@10 0.888. judged@10 below 1.0 means about 11% of our top 10 were never judged. That is relevant to Q4 (the pool came from the instructor's system, not mine).
