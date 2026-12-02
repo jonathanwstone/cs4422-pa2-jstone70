@@ -1,4 +1,5 @@
 import argparse
+import csv
 import json
 import math
 import os
@@ -109,6 +110,7 @@ def main():
     parser.add_argument("--run", required=True, help="run file to score")
     parser.add_argument("--qrels", required=True, help="qrels file (train while developing)")
     parser.add_argument("--out", default="artifacts/eval.json", help="results file")
+    parser.add_argument("--log", default=None, help="csv file to append the mean scores to (tuning, train only)")
     args = parser.parse_args()
 
     tag = os.path.splitext(os.path.basename(args.run))[0]
@@ -116,6 +118,21 @@ def main():
     qrels = load_qrels(args.qrels)
     per_query, means = evaluate_run(run, qrels)
 
+    if args.log:
+        if "test" in os.path.basename(args.qrels):
+            print("test qrels are never logged")
+
+        else:
+            os.makedirs(os.path.dirname(args.log), exist_ok=True)
+            new_file = not os.path.exists(args.log) or os.path.getsize(args.log) == 0
+            with open(args.log, "a", newline = "", encoding= "utf-8") as f:
+                writer = csv.writer(f)
+                names = ["P@10", "AP@100", "nDCG@10", "RR", "judged@10"]
+                header = ["tag", "qrels"] + names
+                row = [tag, os.path.basename(args.qrels)] + [means[n] for n in names]
+                if new_file:
+                    writer.writerow(header)
+                writer.writerow(row)
     entry = {
         "tag": tag,
         "qrels": args.qrels,
