@@ -7,7 +7,7 @@ import math
 from preprocess import tokenize
 import os
 import argparse
-
+import re
 
 def term_score(idf_value, tf, dl, avgdl, k1,b):
     lengthFactor = 1-b+b*dl/avgdl
@@ -108,6 +108,39 @@ def query_likelihood(index, query_terms, mu=2000):
         scores[doc_index] = total
     return scores
 
+def phrase_docs(index, phrase_terms):
+    postings = index["postings"]
+    if not phrase_terms:
+        return set()
+    for term in phrase_terms:
+        if term not in postings:
+            return set()
+
+    by_term = [ {doc_index: set(pos_list) for doc_index, pos_list in postings[term]}
+                for term in phrase_terms ]
+
+    matches = set()
+    for doc_index, starts in by_term[0].items():
+        alive = starts
+        for offset in range(1, len(phrase_terms)):
+            positions = by_term[offset].get(doc_index)
+            if positions is None:
+                alive = set()
+                break
+            # else alive = those p in alive where p + offset is in positions
+            alive = {p for p in alive if p + offset in positions}
+            if not alive:
+                break
+        if alive:
+            matches.add(doc_index)
+    return matches
+
+def split_query(query_text):
+    pattern = r'"([^"]+)"'
+    phrases = re.findall(pattern, query_text)
+    free_text = re.sub(pattern, " " ,query_text)
+    return phrases, free_text
+
 def idf(N,df,mode):
     if mode == "raw":
         return math.log((N - df + 0.5) / (df + 0.5))
@@ -128,8 +161,16 @@ def rank (scores, k=100):
     return heapq.nlargest(k, scores.items(), key=sort_key)
 
 def search(index, query_text, scorer, k=100):
-    terms = tokenize(query_text)
+    phrases, _ = split_query(query_text)
+
+    terms = tokenize(query_text.replace('"', ' '))
     scores = scorer(terms)
+    for phrase in phrases:
+        tokens = tokenize(phrase)
+        if not tokens:
+            continue
+        allowed = phrase_docs(index, tokens)
+        scores = {d: s for d, s in scores.items() if d in allowed}
     return rank(scores, k)
 
 def run_batch(index, topics, tag, out_path, scorer, k=100):
