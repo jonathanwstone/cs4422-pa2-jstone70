@@ -141,6 +141,58 @@ def split_query(query_text):
     free_text = re.sub(pattern, " " ,query_text)
     return phrases, free_text
 
+def is_hit(word, query_set):
+    return any(token in query_set for token in tokenize(word))
+
+def make_snippet(text, query_terms, width=30):
+    words = text.split()
+    query_set = set(query_terms)
+    hit_index = None
+
+    for i, word in enumerate(words):
+        if is_hit(word, query_set):
+            hit_index = i
+            break
+
+    start = max(0, hit_index - 10) if hit_index is not None else 0
+    window = words[start : start + width]
+
+    pieces = []
+    for word in window:
+        if is_hit(word,query_set):
+            pieces.append( "**" + word + "**" )
+        else:
+            pieces.append(word)
+    snippet = " ".join(pieces)
+
+    if start > 0:
+        snippet = "... " + snippet
+    if start + width < len(words):
+        snippet = snippet + " ..."
+    return snippet
+
+def interactive(index, scorer, k=10):
+    while True:
+        try:
+            text = input("query> ")
+        except EOFError:
+            break
+        text = text.strip()
+        if text == "" or text == "quit":
+            break
+
+        results = search(index, text, scorer, k)
+        if not results:
+            print("no results")
+            continue
+
+        terms = tokenize(text.replace('"', ' '))
+
+        for rank_no, (doc_index, score) in enumerate(results, start=1):
+            doc = index["docs"][doc_index]
+            print(rank_no, doc["doc_id"], round(score, 3), doc["title"], doc["url"])
+            print(make_snippet(doc["text"], terms))
+
 def idf(N,df,mode):
     if mode == "raw":
         return math.log((N - df + 0.5) / (df + 0.5))
@@ -192,8 +244,9 @@ def main():
     parser.add_argument("--idf-mode", default="plus1", choices=["plus1", "floor", "raw"], help="IDF handling")
     parser.add_argument("--tag", default=None, help="run name (built from the settings if omitted)")
     parser.add_argument("--k", type=int, default=100, help="results per topic")
-    parser.add_argument("--model", choices=["bm25", "tfidf", "ql"], default="bm25", help="ranking model")
+    parser.add_argument("--model", choices=["bm25", "tfidf", "ql", "interactive"], default="bm25", help="ranking model")
     parser.add_argument("--mu", type=float, default=2000, help="Dirichlet mu")
+    parser.add_argument("--interactive", action="store_true", help="prompt for queries instead of running the batch")
 
     args = parser.parse_args()
     index = load_index(args.index_dir)
@@ -208,6 +261,10 @@ def main():
     elif args.model == "ql":
         scorer = lambda terms: query_likelihood(index, terms, args.mu)
         default_tag = f"ql_dir_mu{args.mu:g}"
+    if args.interactive:
+        interactive(index, scorer)
+        return
+
     tag = args.tag or default_tag
     out_path = os.path.join(args.out_dir, tag + ".run")
     run_batch(index=index, topics=topics, tag=tag, out_path=out_path, scorer=scorer, k=args.k)
