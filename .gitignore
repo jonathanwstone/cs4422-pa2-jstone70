@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+scratch_*.py
+.venv/
+.idea/
+data/
+index/
+runs/tuning/
