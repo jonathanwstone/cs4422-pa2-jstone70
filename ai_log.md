@@ -153,3 +153,27 @@ Metric definitions I chose: relevant means rel >= 1; unjudged counts as 0; P@10 
 Bugs I had: judged_at_10 loop and >= 0 check; average_precision used the whole dict as R and added 1 per hit instead of precision at that rank; dcg operator precedence on 2 ** rel - 1; load_qrels read the wrong columns (off by one: qid=0, doc_id=2, rel=3); argparse error from running without the required --run and --qrels; the results line printed twice [Edit: say what the duplicate was and that you removed it].
 Validation: I checked all five metrics per query on the 34 train topics against ir_measures 0.4.3 (the checker used only in scratch_irm.py, never imported in src/). All five matched within 1e-6, 0 mismatches. nDCG@10 used the ranx backend (nDCG(dcg='exp-log2')@10) because the default backend needs Perl. Problems I hit while checking: the gdeval backend rejects non-numeric query IDs (mapped t07-style IDs to numbers inside the checker only), ranx rejected pandas 3's string dtype (pinned pandas<3), and ranx needed float scores (the assistant's script used ints). The assistant's first script also guessed the shape of evaluate_run's return wrongly (it returns a tuple).
 First BM25 result on train (k1 1.2, b 0.75, plus1): P@10 0.241, AP@100 0.412, nDCG@10 0.494, RR 0.852, judged@10 0.888. judged@10 below 1.0 means about 11% of our top 10 were never judged. That is relevant to Q4 (the pool came from the instructor's system, not mine).
+
+## Session 6: Wed Dec 2 (query likelihood, phrase queries, snippets, tuning)
+
+**Query likelihood (Dirichlet)**
+- I wrote `query_likelihood` from a comment skeleton. Bugs I had: the scoring loops nested inside the candidate-building loop (so it returned after the first term); `tf = doc_index` instead of looking up the term's tf with a default of 0; a misspelled `tf_by_do`; `return scores` inside the doc loop (one result per query); `mu` not passed from the command line and a tag without `mu`, which would have overwritten run files during tuning.
+- **IDE problem:** PyCharm auto-added `from examples.clirmatrix_example import query` at line 1 of `search.py` (an undefined name `query` made it offer an import from a demo script inside a site-packages package). Running `search.py` then downloaded a 2.12 GB dataset. I traced it from the traceback, deleted the line, and checked `src/` for `ir_datasets`/`examples` imports (Req 3). It came back once when I wrote the interactive loop. I turned off auto-import on the fly in PyCharm and deleted `C:\Users\jonat\.ir_datasets`.
+
+**Phrase queries**
+- `phrase_docs` (positions: a start survives only if the next word appears at p+1, p+2, ...), `split_query` (regex for quoted segments), and the filter inside `search`. Bugs I had: `alive not in positions` (a set tested against a set of numbers, always true, so nothing matched); `return {}` inside the loop ending the whole function on the first doc missing a word; an unfinished `alive =`; a regex without the quote marks; `re.sub` arguments in the wrong order; `tokens.isEmpty()` (not Python); `break` where `continue` was needed; an English sentence left in the code.
+- Checks: `financial aid` matches 1,479 docs, `financial aid office` 11, `aid financial` 24. Unquoted queries give identical results to before (nDCG@10 0.7128).
+- Observation for Q5: `financial aid` is in the site navigation of about 75% of pages, so a phrase filter on it removes almost nothing.
+
+**Interactive search and snippets**
+- `make_snippet` (first version centered on the first query word; second version picks the 30-word window with the most distinct query terms) and an `--interactive` loop. Bugs I had: a set of booleans in place of the first hit's position; looping over the query's words instead of the page's words; undefined `title`/`url`; printing `doc_index` instead of `doc_id`; `.replace` called on a list.
+- I misunderstood the instructor's update and thought interactive search was cancelled. The written update cancels only the group presentation; interactive search is still listed under Implementation (§4), so I kept it.
+- Observation for Q5: for pages that are mostly navigation (e.g. `campus parking`), every snippet is the menu; no window has better text.
+
+**Evaluation logging and tuning (train only)**
+- Added `--log` to `evaluate.py` (default off, appends a row to a csv, refuses any qrels file whose name contains `test`). Bugs I had: `os.makedirs` on the file path, which makes a folder named `tuning.csv`; the header and row built but never written.
+- I ran `evaluate.py` on the test qrels once, only to check that the guard refuses to log. That printed test scores (BM25 default nDCG@10 0.743). I did not use them for any decision.
+- BM25 grid (k1 0.6-2.1 × b 0.2-0.9, nDCG@10): `b` matters most (about 0.65 at b 0.2 to 0.71 at b 0.75-0.9), `k1` changes things by about 0.01. Best cell k1 1.5, b 0.75 (0.7165), only 0.004 above default, which is within noise.
+- IDF mode (k1 1.5, b 0.75): plus1 0.7165, floor 0.6385, raw 0.5268 (raw judged@10 0.77). This confirms the Nov 18 decision from the 131 terms with df above N/2.
+- QL mu sweep: peak at mu 300 (nDCG@10 0.7534), against 0.7100 for the default 2000. Tuned QL beats tuned BM25 on train (0.753 vs 0.717), although BM25 won at defaults. QL's judged@10 is 0.94 (BM25 0.99), which is Q4 evidence.
+- Settings for the final test runs: BM25 k1 1.5, b 0.75, plus1; QL mu 300; TF-IDF lnc.ltc.
