@@ -108,6 +108,43 @@ def query_likelihood(index, query_terms, mu=2000):
         scores[doc_index] = total
     return scores
 
+def title_boost(index, base_scorer, weight=0.1):
+    def boosted_scorer(query_terms):
+        scores = base_scorer(query_terms)
+
+        if not scores:
+            return scores
+
+        query_set = set(query_terms)
+
+        if not query_set:
+            return scores
+
+        min_score = min(scores.values())
+        max_score = max(scores.values())
+        score_range = max_score - min_score
+
+        boosted_scores = {}
+
+        for doc_index, score in scores.items():
+            doc = index["docs"][doc_index]
+            title_terms = set(tokenize(doc["title"]))
+
+            coverage = len(query_set & title_terms) / len(query_set)
+
+            if score_range == 0:
+                normalized_score = 1.0
+            else:
+                normalized_score = (score - min_score) / score_range
+
+            boosted_scores[doc_index] = (
+                normalized_score + weight * coverage
+            )
+
+        return boosted_scores
+
+    return boosted_scorer
+
 def phrase_docs(index, phrase_terms):
     postings = index["postings"]
     if not phrase_terms:
@@ -254,6 +291,7 @@ def main():
     parser.add_argument("--model", choices=["bm25", "tfidf", "ql", "interactive"], default="bm25", help="ranking model")
     parser.add_argument("--mu", type=float, default=2000, help="Dirichlet mu")
     parser.add_argument("--interactive", action="store_true", help="prompt for queries instead of running the batch")
+    parser.add_argument("--title-weight", type=float, default=0.0, help="title-match bonus weight (0 = off)")
 
     args = parser.parse_args()
     index = load_index(args.index_dir)
@@ -271,6 +309,10 @@ def main():
     if args.interactive:
         interactive(index, scorer)
         return
+
+    if args.title_weight > 0:
+        scorer = title_boost(index, scorer, args.title_weight)
+        default_tag = f"{default_tag}_title{args.title_weight:g}"
 
     tag = args.tag or default_tag
     out_path = os.path.join(args.out_dir, tag + ".run")

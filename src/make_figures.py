@@ -106,5 +106,14 @@ def heaps(index, out_path):
     plt.close(fig)
 
 def main():
-    # read the rows, load the index, make the three figures in artifacts/figures/
-    ...
+    def main():
+        rows = read_tuning("artifacts/tuning.csv")
+        index = load_index("index")
+        heatmap_bm25(rows, "artifacts/figures/bm25_heatmap.png")
+        mu_curve(rows, "artifacts/figures/ql_mu.png")
+        heaps(index, "artifacts/figures/heaps.png")
+        print("Figures added to artifacts/figures")
+
+
+if __name__ == "__main__":
+    main()
