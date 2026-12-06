@@ -177,3 +177,16 @@ First BM25 result on train (k1 1.2, b 0.75, plus1): P@10 0.241, AP@100 0.412, nD
 - IDF mode (k1 1.5, b 0.75): plus1 0.7165, floor 0.6385, raw 0.5268 (raw judged@10 0.77). This confirms the Nov 18 decision from the 131 terms with df above N/2.
 - QL mu sweep: peak at mu 300 (nDCG@10 0.7534), against 0.7100 for the default 2000. Tuned QL beats tuned BM25 on train (0.753 vs 0.717), although BM25 won at defaults. QL's judged@10 is 0.94 (BM25 0.99), which is Q4 evidence.
 - Settings for the final test runs: BM25 k1 1.5, b 0.75, plus1; QL mu 300; TF-IDF lnc.ltc.
+
+## Session 7: Thu Dec 3 (final runs, figures, Heaps' law)
+
+**Final runs and evaluation**
+- Settings fixed from the train tuning only: BM25 k1 1.5, b 0.75, plus1; QL mu 300; TF-IDF lnc.ltc. I deleted the old `artifacts/eval.json` and the default-setting runs in `runs/`, then ran the three final runs and scored each on both qrels files (tuning runs stay in `runs/tuning/`).
+- Results (nDCG@10, train / test): QL 0.753 / 0.768, BM25 0.717 / 0.741, TF-IDF 0.657 / 0.614. The order is the same on both splits. The tuned models score as well on test as on train, so I see no overfitting; TF-IDF (no tunable parameters) drops on test. The test split has 21 topics against 34, so I treat test differences as noisy. judged@10 on test: BM25 1.000, QL 0.929, TF-IDF 0.890.
+- Diagnosis notes only, no changes made from the test numbers: the worst topics are t53 (both BM25 and QL, nDCG 0.274), then QL t40 (0.304, half the top 10 unjudged) and t06 (0.500). On train the worst for both are t49 and t07. TF-IDF's top 10 for train t55 is 0% judged, and test t42 is 30% judged.
+
+**Figures (`src/make_figures.py`)**
+- First time using `csv.DictReader` and matplotlib. I wrote each function and pasted it for review. Bugs I had: passing a path string to `csv.reader`/`DictReader` instead of an open file; not wrapping the reader in `list(...)` (a reader can be consumed once); not converting the numeric columns from strings to floats; `float("k1.5")` on a tag part that still had its letter prefix; `tag[1:]` instead of removing the whole `ql_dir_mu` prefix; a note left uncommented after `set_xscale`, which is a syntax error that breaks the import; a `print` that joined strings and floats with `+`; `set_xlabel(...)` left as a literal `...`.
+- Terminal mix-up: I typed Python (`from make_figures import ...`) into the PowerShell prompt instead of putting it in the scratch file, and had an import line that only named one of the two functions (NameError).
+- Figures made: BM25 k1 x b heatmap of nDCG@10 (train), QL nDCG@10/AP@100 against mu (log axis), and a Heaps' law log-log fit.
+- Heaps' law fit on the index growth data: K = 3.84, beta = 0.6515. beta is above the usual 0.4-0.6 for English. Possible causes to check with counts: no stemming, numbers/emails/phone numbers kept as whole tokens, names and course codes, and a small corpus. I sanity-checked the fit by hand (3.84 x 1,333,777^0.6515 is about 37,600, against an actual vocabulary of 37,177).

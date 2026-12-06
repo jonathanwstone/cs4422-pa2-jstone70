@@ -81,79 +81,114 @@ pages are relevant, they don't change the fact that the best pages are missing f
 relevant page, those are misses that could impact. If the unjudged pages were judged then They could change the ideal ranking
 I think the gap would be smaller but not to the point where it would affect rankings, with the exception of QL.
 QL may have caught up and equaled BM25. 10 pages is a small sample of the 38 and my grades are only my judgement.
+
 ## Q5. Failure analysis and fix
-1. Which topics, and why
-Model analyzed: QL, μ = 300 (best on train), on the test qrels.
-Selection rule: the three lowest per-topic nDCG@10 among the 21 test topics. [look up] t53, t40 and t06 and their scores. So far you know t53 = 0.274 (same for BM25 and QL) and QL t40 ≈ 0.304. Verify these are the three lowest before you write the sentence.
-With 21 topics and 1–7 relevant pages each, one page can swing a topic's score a lot.
 
-2. Per-topic diagnosis
+### Q5.a Failure analysis
 
-t53, "veterans" (test, QL)
-Top-ranked pages:
-ksu-0866: Digital Histories, tag-browse "Veterans" (rel=0)
-ksu-1303: Veterans and Military-Connected Requirements, Admissions (rel=1)
-ksu-1951: Military and Veterans, Tuition Classification (rel=1)
-ksu-0867: Digital Histories, tag "World War II" (rel=0)
-ksu-0646: research news on a VA-funded suicide-prevention partnership (rel=0)
-ksu-0990: Georgia Journeys "Explore" (rel=0)
+**Topics analyzed.** I analyze QL (μ = 300), the best model on train, on the 21 test topics. The three lowest nDCG@10 
+values are t53 (0.274), t40 (0.304) and t06 (0.500). With 21 topics and as few as one relevant page for some of them
+, a single misplaced page can move a topic's score a lot.
 
-Ranks 7–10 are also rel=0.
+**t53, "veterans".** The relevant pages are ksu-1303 (rank 2, rel=1), ksu-1951 (rank 3, rel=1) and ksu-0355, 
+"Military and Veteran Services" (rank 17, rel=2). The nDCG of 0.274 comes almost entirely from the rel=2 page being outside
+the top 10: the actual DCG is 1/log2(3) + 1/log2(4) = 1.131, and the ideal DCG, with the rel=2 page first, is 3 + 0.631 + 0.5 = 4.131.
+The cause is vocabulary mismatch without stemming. The query term is "veterans", but ksu-0355 uses "veterans" twice and 
+"veteran" ten times in 565 tokens. For a one-term query the QL score is approximately ln(tf / (length + μ)), 
+which gives ln(2/865) ≈ -6.07 for ksu-0355 against about -4.53 for the rank-1 page. That page, ksu-0866 
+(a Digital Histories tag page), has five occurrences in 169 tokens, so its ratio is higher than ksu-1303's ten occurrences in 898 tokens;
 
-Relevant pages: 3 in total. Two are at ranks 2 and 3. Rerun scratch_topic.py on t53 to get the third one's rank. It's in the top 100, since nothing is missing.
-Cause (evidence): the winners are short (ksu-0866 is 3,140 chars with 12 mentions, ksu-0990 is 1,759 chars with 3 mentions). The relevant pages are about 16.5k characters with 26 and 20 mentions, and most of that length is shared navigation. All top-10 pages are judged, so it isn't pool bias.
-t40, "who is the president of Kennesaw State" (test, QL)
-Top-ranked pages:
-ksu-1862: Alumni Association announces 2026–2027 officers (rel=0)
-ksu-1904: President Schwaig Introduction (rel=2)
-ksu-1874: research-alliance news (unjudged)
-ksu-1898: Annual Report, Office of the President (unjudged)
-ksu-1082: "Citing the HPC" (unjudged)
-ksu-1899: President's Cabinet (rel=0)
-ksu-1900: Community Advisory Board (rel=0)
-ksu-1906: Strategic Plan (unjudged)
-ksu-1658: Trustees (rel=1)
-ksu-1267: About KSU (unjudged)
-Relevant pages: ksu-1904 at rank 2 (rel=2), ksu-1658 at 9 (rel=1), ksu-1897 "Office of the President" at 15 (rel=2), ksu-1905 "President Kathy S. Schwaig" at 31 (rel=2). One relevant page, ksu-1367, isn't in the top 100.
-Cause (hypothesis, partly supported): the question has filler words and two ubiquitous ones ("Kennesaw", "State"), so the only discriminating term is "president". Check stopwords in preprocess.py. The best page (Schwaig's own page) is at rank 31. Five of the top 10 are unjudged, so the score is understated. QL's nDCG@10 for this topic is about 0.304 (look up exact value).
-t06, "academic calendar" (test, QL)
-Top-ranked pages:
-ksu-1602: eCore (rel=0)
-ksu-1926: See Something, Say Something (rel=0)
-ksu-1358: University Calendars (rel=2)
-ksu-1713: Calendar of Events, Interactive Research Methods Lab (rel=0)
-ksu-1928: Summer Term Advising (rel=0)
-ksu-0281: Academic Advising (unjudged)
+the formula reproduces the observed top-6 order. All ten of the top-10 pages are judged, so pool bias is not involved.
 
-Ranks 7–10 include two more rel=0 pages and one unjudged (ksu-0285).
+**t40, "who is the president of Kennesaw State".** After stopword removal the query is "president kennesaw state". The 
+best pages are ranked low: ksu-1904 is at rank 2, but ksu-1897 "Office of the President" (rel=2) is at rank 15, ksu-1905
+"President Kathy S. Schwaig" (rel=2) is at rank 31, and one relevant page, ksu-1367, is not in the top 100. Above them 
+are an alumni officers announcement, a research-alliance news story and a page about citing the HPC. Because "kennesaw"
+and "state" appear on almost every page, only "president" discriminates, so pages that merely mention the president 
+compete with the president's own pages. Five of the top-10 pages are unjudged, so this topic's score is also understated
+by missing judgments (see Q4).
 
-Relevant pages: only one, ksu-1358 at rank 3.
-Cause (hypothesis, not yet verified): the relevant page is titled "University Calendars" (plural) and no stemming is used. The winners probably mention "academic" and "calendar" separately or in passing. Count the terms in ksu-1602 and ksu-1358 with scratch_doc.py (change 'veteran' to 'calendar') before you state this as the cause.
+**t06, "academic calendar".** The only relevant page, ksu-1358 "University Calendars" (rel=2), is at rank 3, which gives 
+nDCG = (3/log2(4))/3 = 0.5. The QL formula reproduces the ranking from term frequencies and lengths: ksu-1358 has the most
+occurrences of "calendar" (20) but fewer of "academic" per token (8 in 910 tokens) than ksu-1926 (10 in 368 tokens) and 
+eCore (9 in 514 tokens). The ten occurrences of "academic" in the 368-token page ksu-1926, a page about reporting concerns,
+most likely come from the site-wide menu, so a short, menu-heavy page outranks the real calendar. The scoring treats "academic"
+and "calendar" independently and gives no credit for adjacency, even though ksu-1358 has the most occurrences of the phrase "academic calendar"
+(6, against 5, 2 and 2 for the pages above it). The plural title is a minor factor: pooling "calendars" with "calendar" 
+would move ksu-1358 only from rank 3 to about rank 2.
 
+### Pattern across topics
 
-3. Pattern across topics
+1. **Vocabulary mismatch without stemming.** t53 (veterans/veteran, the main cause), t06 (calendar/calendars, minor), and
+on train t23 ("admission" vs "Admissions", where a relevant page fell to rank 14 under the title bonus).
+2. **Length normalization with short, menu-heavy pages.** t53's rank-1 page and t06's rank-2 page: tf / (length + μ) 
+rewards density, and short pages gain.
+3. **No reward for adjacency.** t06.
+4. **Ubiquitous query terms.** t40 ("kennesaw" and "state").
+5. **No signal from titles or page type.** On train, t49 (every relevant title says "Venue", rel=2 pages at ranks 19 and 36)
+and t07 (the home page ksu-0094 at rank 11 behind ten other CCSE pages; a navigational query).
 
-Cause: Length and boilerplate. Short dense pages beat long pages whose text is mostly shared navigation.
-Topics(from test and train): t53 (test); t55's ksu-1957 is a 12,844-char outlier (train)
+Failures 1 and 2 appear on both train and test topics, so they are not artifacts of the test set.
 
-Cause: No field weighting. A match in the title counts the same as a match in the body, so topical hub pages don't rise.
-Topics(from train): t49 (train, clearest: relevant titles all say "Venue", rel=2 pages at ranks 19 and 36); t40 (test, "President" in /president/ titles, but the non-relevant ones too)
+### Q5.b Fix: title-match bonus
 
-Cause: 	Navigational intent. The query asks for a home page, but lexical scoring rewards pages that repeat the term most.
-Topics(from train): t07 (train: ksu-0094 at rank 11 behind ten other CCSE pages)
+**Motivation.** In the train topic t49 ("rent a venue on campus"), all seven relevant pages belong to the Department of
+Event and Venue Management and have "Venue" in their titles, yet two rel=2 pages ranked 19th and 36th below unrelated
+pages that matched on body text. My index counts a title token exactly like a body token, so I tested giving title matches
+extra weight.
 
-Cause:Vocabulary and query form. No stemming ("Calendars" vs "calendar") and filler or ubiquitous words in natural-language queries.
-Topics(from test and train): t06, t40 (test); t49's "a" and "on" (train)
+**Implementation.** `title_boost` in `src/search.py` wraps the scorer. For each query it min-max normalizes the QL scores
+of the candidate pages to [0, 1] (QL scores are negative and their scale differs per query) and adds 
+`w × (fraction of the query's distinct terms found in the page's title)`, using the index's own tokenizer.
+The weight is set with `--title-weight`, and the default of 0 leaves every other run unchanged.
 
+**Weight chosen on train only** (QL, μ = 300; 34 topics):
 
-4. Proposed fix (not implemented)
-This was not run and no before/after numbers are reported.
-The idea: add a title-match bonus to each query's min-max-normalized scores, with the weight chosen on train only, then evaluated on test once.
-Why normalize: QL scores are negative and their scale differs per query.
-Train evidence for it: t49. Train evidence against or limiting it: t07 (every title says CCSE), t55 (relevant titles lack "Marietta"), and t06 (plural "Calendars", so stemming would be needed too).
-How you would evaluate it: the weight grid on train, logged to tuning.csv, then one test run.
+| w | P@10 | AP@100 | nDCG@10 | RR | judged@10 |
+|---|---|---|---|---|---|
+| 0 (baseline) | 0.4029 | 0.7137 | 0.7534 | 0.8971 | 0.9412 |
+| 0.02 | 0.4000 | 0.7081 | 0.7527 | 0.8971 | 0.9353 |
+| **0.05** | 0.3971 | 0.7096 | **0.7602** | 0.9167 | 0.9265 |
+| 0.1 | 0.3971 | 0.7061 | 0.7533 | 0.9176 | 0.9206 |
+| 0.2 | 0.3824 | 0.6840 | 0.7342 | 0.9029 | 0.8882 |
+| 0.3 | 0.3706 | 0.6596 | 0.7061 | 0.8794 | 0.8529 |
+| 0.5 | 0.3676 | 0.6516 | 0.7052 | 0.8745 | 0.8117 |
 
+I chose w = 0.05, the best on train nDCG@10, but the gain over the baseline is only +0.0067 on 34 topics: the neighboring
+weights (0.02 and 0.1) are indistinguishable from the baseline and larger weights are clearly worse. judged@10 falls 
+steadily as w grows, so part of the decline at high weights comes from unjudged pages entering the top 10 and counting 
+as non-relevant (see Q4). On t49, the motivating topic, the top 10 at w = 0.2 was unchanged, so nDCG@10 did not move there;
+pages below rank 10 rose (ksu-1610 from 36 to 18, ksu-1616 from 22 to 14), while ksu-1629 (rel=2) fell from 19 to 21.
 
-5. Limitations
-Navigational intent (t07) isn't solvable by lexical scoring.
-Small topic counts.
+**Test result** (evaluated once, with the weight fixed from train):
+
+| Run | P@10 | AP@100 | nDCG@10 | RR | judged@10 |
+|---|---|---|---|---|---|
+| QL (μ = 300) | 0.4619 | 0.7399 | 0.7675 | 0.8730 | 0.929 |
+| QL + title bonus (w = 0.05) | 0.4571 | 0.7306 | 0.7664 | 0.8905 | 0.910 |
+
+The mean nDCG@10 changed from 0.7675 to 0.7664. Six topics improved, nine were unchanged and six got worse; a paired permutation test 
+gives p = 0.88, so there is no evidence of an effect. The train gain did not carry over, which is what one expects of a +0.007 bump chosen at its peak.
+
+**Gain on the targeted queries.** The fix helps where the relevant pages state the topic literally in their titles. In t42 
+("Holocaust museum", +0.127) the museum's own pages are titled "Museum of History and Holocaust Education", so ksu-1761 (rel=2)
+moved from rank 2 to 1 and ksu-1762 (rel=2) from 4 to 3. It did nothing for t53 (0.0): the rel=2 page is titled 
+"Military and Veteran Services" and the query term is "veterans", so the title cannot match without stemming. 
+It changed t40 by only +0.004, because the titles of non-relevant pages in `/president/` also contain "President".
+
+**Cost elsewhere.** The largest loss is t06 (-0.113): the relevant page, ksu-1358, is titled "University Calendars" 
+and gets no bonus because "calendars" does not match "calendar", while pages whose titles contain the exact words 
+("Calendar of Events", "Academic Advising") moved above it, pushing the relevant page from rank 3 to 5. t41 lost 0.042.
+On train at higher weights the bonus acted as a section prior and favored literal matches over synonyms: in t23 
+("honors college admission", -0.424 at w = 0.2) seven unjudged Honors College pages entered the top 10 and a 
+relevant admissions page fell from rank 4 to 14, and in t44 ("make a donation", -0.243) the rel=2 "How to Give" 
+page fell below "Campus Services Donation Requests".
+
+**Conclusion.** The title bonus gains and loses about the same amount on test, and the net effect is not distinguishable 
+from zero. Its strengths and weaknesses both come from matching titles literally, so the next fix I would try is singular/plural 
+matching of query terms (which would also help t53, where the best page uses "veteran" ten times and "veterans" twice). 
+I did not implement it.
+
+### Limitations
+Navigational intent (t07) cannot be solved by lexical term scoring. Test has only 21 topics, several with one or two relevant pages,
+so topic-level results are noisy. All results depend on one set of judgments, with unjudged pages counted as non-relevant.
